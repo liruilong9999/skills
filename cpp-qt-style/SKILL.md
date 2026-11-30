@@ -1,13 +1,91 @@
 ---
 name: cpp-qt-style
-description: enforce Qt C++ coding style, UTF-8 encoding rules, Chinese documentation, cross-platform consistency, and strict control-flow safety rules
+description: enforce Qt C++ coding style, the fixed MSVC 2026 (VS 18) toolchain paths, UTF-8 encoding rules, Chinese documentation, cross-platform consistency, and strict control-flow safety rules
 ---
 
 # C++ Qt Coding Style Rules
 
 ## Goal
 
-统一代码风格、编码规范、日志规范与控制流安全规则，确保跨平台一致性（Windows/Linux）
+统一代码风格、编码规范、日志规范与控制流安全规则；Windows 构建固定使用 MSVC 2026 套件（下文给出全部绝对路径），源码保持跨平台可编译（Linux/GCC 仅保证语法与编码层一致）。
+
+---
+
+## 编译套件（固定 MSVC 2026，唯一受支持）
+
+本 skill 只承认一套 Windows 编译套件：**Visual Studio 2026（VS 18）+ MSVC v145 + Qt 5.14.2**。
+
+- 禁止使用 MinGW 套件编译交付物
+- 禁止使用 VS 2019/2022 等旧版本工具集
+- 禁止自行编译 Qt，只能使用下列预编译包
+- 只允许 Release/Debug 两种配置产物，Debug 库带 `d` 后缀
+
+### VS 2026 / MSVC 工具链
+
+| 项目 | 绝对路径 |
+| --- | --- |
+| VS 安装根目录 | `C:\Program Files\Microsoft Visual Studio\18\Enterprise` |
+| VC 根目录 | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC` |
+| MSVC 工具集版本目录 | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231` |
+| cl.exe（x64 本机） | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231\bin\Hostx64\x64\cl.exe` |
+| link.exe | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231\bin\Hostx64\x64\link.exe` |
+| 头文件目录 | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231\include` |
+| 库目录（x64） | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231\lib\x64` |
+| 环境初始化（命令行） | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat`（带参数 `x64`） |
+| 环境初始化（新版） | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\Tools\VsDevCmd.bat` |
+| MSBuild | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe` |
+| IDE（devenv） | `C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\devenv.exe` |
+| Windows SDK | `C:\Program Files (x86)\Windows Kits\10`（本机可用 `10.0.26100.0`，优先选它） |
+
+- 编译器版本串：`Microsoft (R) C/C++ Optimizing Compiler Version 19.51.36257 for x64`
+- 工具集版本（`VC\Auxiliary\Build\Microsoft.VCToolsVersion.v145.default.txt`）：`14.51.36231`
+
+### Qt 5.14.2 套件
+
+| 项目 | 绝对路径 |
+| --- | --- |
+| Qt 安装根目录 | `C:\Qt\Qt5.14.2\5.14.2` |
+| 固定套件目录 | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64` |
+| qmake | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\bin\qmake.exe`（5.14.2） |
+| moc / uic / rcc | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\bin\{moc.exe,uic.exe,rcc.exe}` |
+| windeployqt | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\bin\windeployqt.exe` |
+| Qt 头文件 | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\include` |
+| Qt 库文件 | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\lib` |
+| Qt CMake 包（`Qt5_DIR`） | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\lib\cmake\Qt5` |
+| 运行时 DLL | `C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\bin` |
+| Qt Creator | `C:\Qt\Qt5.14.2\Tools\QtCreator\bin\qtcreator.exe` |
+
+- **Qt 官方没有 msvc2026 预编译包**，必须使用 `msvc2017_64`（v141 ABI）与 MSVC 2026 混编；这是本套件的固定搭配，不要换成 `mingw73_64`。
+- 环境变量 `QT_DIR` 必须指向 **CMake 包目录**（`cmake/module_qt.cmake` 里是 `set(Qt5_DIR $ENV{QT_DIR})`，指向套件根目录会直接 configure 失败）：
+  ```powershell
+  $env:QT_DIR = "C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\lib\cmake\Qt5"
+  ```
+- 运行前把运行时目录加入 PATH：`$env:Path = "C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\bin;" + $env:Path`
+
+### CMake 与生成器
+
+- CMake 版本：`4.4.3`（`cmake --version`）
+- 生成器：`Visual Studio 18 2026`（配合 `-A x64`）
+- 禁止使用 `Visual Studio 17 2022` 或其他生成器生成交付工程
+
+### 构建与验证（固定命令）
+
+```powershell
+# 1. 指定 Qt 套件（新开终端时先执行，注意指向 lib\cmake\Qt5）
+$env:QT_DIR = "C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\lib\cmake\Qt5"
+
+# 2. 配置（源码根目录执行，产物目录固定 build）
+cmake -G "Visual Studio 18 2026" -A x64 -S . -B build
+
+# 3. 构建（全量 Debug）
+cmake --build build --config Debug -- /m
+
+# 4. 运行前注入 Qt 运行时
+$env:Path = "C:\Qt\Qt5.14.2\5.14.2\msvc2017_64\bin;" + $env:Path
+```
+
+- 交付前必须在本套件上完成一次 **Debug 全量构建通过**，无新增告警
+- 构建失败禁止只改文档绕过，必须定位到源码或 CMake 配置
 
 ---
 
@@ -29,11 +107,13 @@ description: enforce Qt C++ coding style, UTF-8 encoding rules, Chinese document
 - 所有源码必须使用 UTF-8（无 BOM）
 - 禁止 GBK / ANSI
 - 必须保证编译器按 UTF-8 解析源码
+- 禁止依赖系统默认代码页（中文注释在 GBK 下会被 MSVC 误解析并触发 C4819/C4828）
 
-MSVC：
-- /utf-8 或 #pragma execution_character_set("utf-8")
+MSVC（本机唯一套件）：
+- 工程级统一加 `/utf-8`（等价 `/source-charset:utf-8 /execution-charset:utf-8`）
+- 单文件兜底可用 `#pragma execution_character_set("utf-8")`
 
-GCC / Clang：
+GCC / Clang（仅跨平台源码层）：
 - -finput-charset=UTF-8
 
 ---
@@ -118,6 +198,7 @@ GCC / Clang：
 - 禁止隐式条件判断指针
 - 禁止无大括号控制流
 - 禁止未显式优先级的逻辑表达式
+- 禁止使用 MinGW / 旧版 MSVC 工具集构建交付物
 
 ---
 
@@ -144,8 +225,17 @@ GCC / Clang：
 
 ---
 
+## 参考框架
+
+- 骨架工程：`D:\code\my\LSkeleton`（本 skill 目录下的 `refrence.lnk` 指向该目录）
+- 工程说明：`D:\code\my\LSkeleton\code\README.md`
+- 只有用户明确要求使用该框架时才复制结构，不要主动套用
+
+---
+
 ## Enforcement
 
 - 必须遵守所有规则
 - 不符合规范代码必须重构
-- 编码问题优先检查：源码 → 编译器 → Qt中，
+- 编码问题优先检查：源码（UTF-8 无 BOM）→ 编译器（`/utf-8`）→ Qt（`QTextCodec` / `QString::fromUtf8`）→ 终端代码页
+- 环境问题优先检查：`QT_DIR` 是否为 `...\lib\cmake\Qt5` → CMake 生成器是否为 `Visual Studio 18 2026` → PATH 是否包含 Qt `bin`
