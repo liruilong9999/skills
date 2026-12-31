@@ -17,10 +17,6 @@ description: enforce Qt/C++ coding style
 - 必须使用中文（参数等专业术语可用英文）
 - 所有 public/private/protected 接口必须有注释
 - 所有类必须注释
-- 所有代码文件必须有注释，如果涉及流程、调用流程、复杂逻辑，需要写清楚
-- 所有变量（全局/局部/成员变量等）必须有注释（注释为 ///<风格）
-- 分支要有注释，如switch case，if else等（//方式注释）
-- 函数调用要有注释（//方式注释，说明功能，如  //获取xx，计算xx）
 
 ---
 
@@ -31,7 +27,7 @@ description: enforce Qt/C++ coding style
 - 必须保证编译器按 UTF-8 解析源码
 - 禁止依赖系统默认代码页（中文注释在 GBK 下会被 MSVC 误解析并触发 C4819/C4828）
 
-MSVC（本机唯一套件）：
+MSVC（默认套件）：
 - 工程级统一加 `/utf-8`（等价 `/source-charset:utf-8 /execution-charset:utf-8`）
 - 单文件兜底可用 `#pragma execution_character_set("utf-8")`
 
@@ -42,7 +38,7 @@ GCC / Clang（仅跨平台源码层）：
 
 ## QString 使用规则
 
-- 强制使用 QString，禁止使用QStringLiteral
+- 优先使用QStringLiteral
 - 同一模块必须统一策略
 - 禁止混用
 
@@ -103,23 +99,16 @@ GCC / Clang（仅跨平台源码层）：
 
 ---
 
-### 常量比较规则
-
-- 常量必须写在左侧进行比较
-- nullptr要判断，放在==左侧
-
----
-
 ## 禁止项
 
 - 禁止依赖系统默认编码
-- 禁止魔法数字（仅用一次除外，写好魔法数字注释）
+- 禁止魔法数字（仅用一次的除外，写好魔法数字注释）
 - 禁止旧 connect
-- 禁止无日志错误处理
 - 禁止裸指针无生命周期管理
 - 禁止隐式条件判断指针
 - 禁止无大括号控制流
 - 禁止未显式优先级的逻辑表达式
+- 禁止圈复杂度大于10（正常来说不得大于5，必要时可在5到10之间）
 
 ---
 
@@ -141,22 +130,18 @@ GCC / Clang（仅跨平台源码层）：
 ## 设计原则
 
 - 单一职责
-- 函数 ≤ 80 行
+- 函数 ≤ 100 行
 - 使用 early return
 
 ---
 
-## 参考框架
+## 工程规范
 
-- 骨架工程：`D:\code\my\LSkeleton`（本 skill 目录下的 `refrence.lnk` 指向该目录）
-- 工程说明：`D:\code\my\LSkeleton\code\README.md`
-- 只有用户明确要求使用该框架时才复制结构，不要主动套用
-
----
-
-## Enforcement
-
-- 必须遵守所有规则
-- 不符合规范代码必须重构
-- 编码问题优先检查：源码（UTF-8 无 BOM）→ 编译器（`/utf-8`）→ Qt（`QTextCodec` / `QString::fromUtf8`）→ 终端代码页
-- 环境问题优先检查：`QT_DIR` 是否为 `...\lib\cmake\Qt5` → CMake 生成器是否为 `Visual Studio 18 2026` → PATH 是否包含 Qt `bin`
+- 能头文件和cpp分离的一定要分离（如声明和实现）
+- 编译中间文件不得和源码混杂，如源码在src下编译中间文件在build下，生成产物在bin下
+  - 3rd/
+  - bin/
+  - build/
+  - src/
+  - 3rd/
+  - CMakeList.txt

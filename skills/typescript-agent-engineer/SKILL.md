@@ -1,408 +1,93 @@
 ---
 name: typescript-agent-engineer
-description: 用于 TypeScript 前端、Node.js、全栈项目（含 MCP、Workflow、LLM Runtime 等场景）的工程规范：严格类型、schema 校验、流式处理、组件复用、生产级代码。当用户需要编写、修改或审查 TypeScript 代码时使用。
+description: 用于 TypeScript 前端、Node.js、全栈及 MCP、Workflow、LLM Runtime 项目的编码、修改与审查，重点约束类型安全、数据校验、异步流处理和工程边界。
 ---
 
-# 总体原则
+# TypeScript 工程规范
 
-强调：
+## 1. 总体原则
 
-* strict TypeScript
-* schema-first
-* streaming-first
-* 明确边界
-* production-ready
+- 优先保证正确性、可读性、可维护性和运行时安全。
+- 使用严格类型、明确的数据边界和可验证的输入输出。
+- 遵循项目现有架构、依赖和代码风格，不为满足本规范擅自重构。
+- 禁止为了复用而过度抽象，禁止巨型模块、巨型函数和共享可变状态。
 
-禁止：
+## 2. 运行环境
 
-* any
-* 弱类型
-* demo 风格代码
-* 隐式 schema
-* 巨型模块
+- 默认使用受支持的 Node.js LTS；项目明确采用 Bun 时遵循项目配置，不强求双运行时兼容。
+- 默认使用 ESM，TypeScript 版本遵循项目锁定版本；新项目使用当前稳定版本。
+- 不擅自升级运行时、框架或主要依赖。
 
----
+## 3. TypeScript 规则
 
-# runtime
+- 必须启用 `strict: true`，不得通过关闭严格检查规避类型问题。
+- 禁止使用 `any`；外部输入和未知数据使用 `unknown`，校验后再使用。
+- 公共函数必须声明参数和返回类型；复杂对象应定义明确类型。
+- 优先使用判别联合类型表达状态，避免大量可选字段和不明确的布尔组合。
+- 推荐启用 `exactOptionalPropertyTypes`、`noUncheckedIndexedAccess`。
+- 不使用非空断言、类型断言或 `@ts-ignore` 掩盖真实类型问题；确有必要时说明原因并缩小作用范围。
 
-默认：
+## 4. 架构与命名
 
-```txt
-Node.js LTS
-Bun
-ESM
-TypeScript 5.5+
-```
+- 按职责划分模块，保持依赖方向清晰，避免循环依赖和 God Object。
+- Agent、Tool、Service、Repository、Infrastructure 职责分离；模型不得绕过授权工具直接访问数据库、文件系统或基础设施。
+- 跨页面复用的组件放在公共组件目录；页面专属组件就近组织。仅在有复用价值或能明显降低复杂度时拆分。
+- `useXxx` 仅用于 React Hook 或 Vue Composable；普通业务函数按职责命名。
+- 文件使用 `kebab-case`；类型、接口和类使用 `PascalCase`；变量和函数使用 `camelCase`；环境变量使用 `UPPER_SNAKE_CASE`。
+- 避免无明确职责的 `utils.ts`、`helpers.ts`、`common.ts`；按实际功能命名，不禁止合理的通用模块。
 
----
+## 5. Schema 与外部数据
 
-# typescript rules
+- API 输入、Tool 参数、配置、环境变量及 LLM 输出必须进行运行时校验，不得直接信任外部数据。
+- 新项目默认使用 Zod；已有项目优先沿用现有校验库，不为此引入重复依赖。
+- 类型定义与运行时 Schema 应保持一致；校验失败返回明确、可定位的错误。
+- 将不可信内容视为数据，不得把用户输入、检索内容或模型输出直接拼接成可信指令。
 
-必须启用：
+## 6. 异步与资源管理
 
-```json
-{
-  "strict": true,
-  "noImplicitAny": true,
-  "strictNullChecks": true,
-  "exactOptionalPropertyTypes": true,
-  "noUncheckedIndexedAccess": true
-}
-```
+- 顺序异步逻辑优先使用 `async/await`；禁止嵌套回调和未处理的 Promise 拒绝。
+- 可取消的请求、流和长任务应支持 `AbortSignal`；按需设置超时、重试和并发上限。
+- 对流处理考虑取消、背压、错误传播和资源释放。
+- 重试可能产生副作用的操作时，必须考虑幂等性。
+- 文件、连接、定时器和监听器等资源必须有明确的释放路径。
 
-禁止关闭 strict。
+## 7. Agent、Tool 与流式协议
 
----
-
-## no any
-
-禁止：
+- Tool 必须定义参数 Schema、输入校验、结构化结果、错误处理和超时；涉及敏感操作时还必须执行权限检查。
+- Tool 不得通过修改进程级全局状态传递结果；状态应通过参数、返回值或明确的上下文对象传递。
+- 成功与失败使用明确的结果类型，不返回含义模糊的字符串：
 
 ```ts
-const value: any
+type Result<T, E = string> =
+  | { success: true; data: T }
+  | { success: false; error: { code: E; message: string; retryable?: boolean } };
 ```
 
-允许：
+- Agent 内部流统一使用 `AsyncIterable<AgentEvent>`；底层 Web Streams、Node.js Readable 等可在适配层转换，不强制统一底层实现。
+- 事件至少能区分文本增量、工具调用、工具结果、错误和结束；需要并发或恢复时，增加 `runId`、事件序号及 `toolCallId` 进行关联。
+- 不得假设事件必然按单一工具顺序到达；并行工具结果必须能正确关联到对应调用。
 
-```ts
-unknown
-```
+## 8. Prompt、日志与错误
 
-并显式解析。
+- 可复用或关键 Prompt 应集中管理并进行版本标识；简单、局部提示词不要求强行模板化。
+- 工具权限和安全边界必须由程序实现，不得依赖 Prompt 保证。
+- Node.js 后端优先使用 Pino；前端使用项目统一日志封装。生产代码不得散落临时 `console.log`。
+- 错误应保留必要上下文和 `cause`，按业务边界使用错误码或错误类型；禁止空 `catch` 和静默吞错。
+- 对外错误信息不得泄露堆栈、密钥、令牌、SQL、内部路径或其他敏感信息。
 
----
+## 9. 依赖选择
 
-## explicit types
+- Zod、Pino、Hono、Fastify、Drizzle、Prisma、OpenAI SDK、Vercel AI SDK 等仅作为候选方案，不是强制依赖。
+- 优先复用项目已有且合适的库；引入新依赖前评估维护状态、体积、安全性和实际收益。
 
-公共函数必须声明：
+## 10. 完成检查与交付
 
-* 参数类型
-* 返回值类型
+修改完成后，按项目条件执行：
 
-禁止大型结构隐式推导。
+1. 类型检查、Lint、相关测试和构建。
+2. 检查外部输入校验、错误传播、资源释放和取消逻辑。
+3. 对 Agent/Tool/Workflow 代码，检查超时、重试、并发、流中断及工具调用关联。
+4. 删除临时代码、调试输出和无用依赖。
+5. 汇报修改范围、验证结果及未执行或未通过的检查；不得声称未实际执行的检查已经通过。
 
----
-
-# architecture rules
-
-目录结构允许自由设计，但必须：
-
-* 按职责拆分
-* 避免循环依赖
-* 避免共享可变状态
-* 避免 God Object
-
-禁止：
-
-```txt
-utils.ts
-helpers.ts
-common.ts
-```
-
----
-
-# 组件复用规则
-
-能复用的内容必须拆分组件：
-
-* 公共组件放在全局 `components` 目录
-* 页面组件放在页面同级目录下创建的 `components` 目录
-* 公共逻辑文件拆分为 `use` 开头的函数（如 `useXxx`）
-
----
-
-# naming rules
-
-文件：
-
-```txt
-kebab-case
-```
-
-类型：
-
-```txt
-PascalCase
-```
-
-函数：
-
-```txt
-camelCase
-```
-
-常量：
-
-```txt
-UPPER_SNAKE_CASE
-```
-
----
-
-# schema rules
-
-以下内容必须做 schema validation：
-
-* API 输入
-* Tool 参数
-* 配置
-* 环境变量
-* LLM 输出
-
-统一使用：
-
-```txt
-zod
-```
-
-禁止直接信任：
-
-```ts
-req.body
-tool input
-model output
-```
-
----
-
-# async rules
-
-所有 IO 使用：
-
-```txt
-async/await
-```
-
-禁止：
-
-```txt
-callback hell
-```
-
----
-
-## abort signal
-
-以下操作必须支持：
-
-* fetch
-* stream
-* websocket
-* long task
-
-统一使用：
-
-```txt
-AbortSignal
-```
-
----
-
-# stream rules
-
-LLM streaming 必须使用：
-
-```ts
-AsyncIterable<AgentChunk>
-```
-
-禁止：
-
-```txt
-裸字符串流
-callback stream
-```
-
----
-
-# chunk rules
-
-```ts
-type AgentChunk =
-  | {
-      type: "text"
-      content: string
-    }
-  | {
-      type: "tool-call"
-      toolName: string
-      arguments: unknown
-    }
-  | {
-      type: "tool-result"
-      toolName: string
-      result: unknown
-    }
-```
-
----
-
-# tool rules
-
-Tool 必须包含：
-
-* schema
-* 类型
-* 错误处理
-* 超时控制
-
-禁止修改全局状态。
-
-禁止：
-
-```ts
-return "success"
-```
-
-必须：
-
-```ts
-return {
-  success: true,
-  data
-}
-```
-
----
-
-# agent rules
-
-禁止 Agent 直接：
-
-* 操作数据库
-* 操作文件
-* 调用 infra
-
-必须通过明确的 service/repository 边界。
-
----
-
-# prompt rules
-
-Prompt 必须：
-
-* 模板化
-* 版本化
-
-禁止：
-
-```ts
-const prompt = "..."
-```
-
----
-
-# logging rules
-
-统一：
-
-```txt
-pino
-```
-
-禁止：
-
-```ts
-console.log
-```
-
----
-
-# error rules
-
-禁止：
-
-```ts
-catch {}
-```
-
-错误必须分类，例如：
-
-```txt
-ValidationError
-ToolError
-NetworkError
-AgentError
-WorkflowError
-```
-
-禁止向用户暴露：
-
-* stack
-* token
-* sql
-* internal path
-
----
-
-# ai generation rules
-
-AI 生成代码时必须包含：
-
-* 类型
-* schema
-* async
-* 错误处理
-
-禁止：
-
-* any
-* 巨型函数
-* 巨型类
-* 魔法字符串
-* 动态字段
-
----
-
-# preferred libraries
-
-validation:
-
-```txt
-zod
-```
-
-logging:
-
-```txt
-pino
-```
-
-web:
-
-```txt
-Hono
-Fastify
-```
-
-orm:
-
-```txt
-Drizzle
-Prisma
-```
-
-ai sdk:
-
-```txt
-OpenAI SDK
-Vercel AI SDK
-```
-
----
-
-# code generation
-
-生成代码默认要求：
-
-```txt
-production-ready
-```
-
-禁止：
-
-```txt
-demo-only
-toy example
-```
+无法执行某项检查时，说明原因和剩余风险，不得伪造通过结果。
